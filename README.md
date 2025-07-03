@@ -1,3 +1,9 @@
+# Files info:
+- Langchain_reranker - latest bi agent with (rag + reranker) for fetching relevant tables.
+- embedtable - Independent code for generating table embeddings (bge-m3 used)
+
+
+
 # LangChain Data Analytics Agent with RAG & Reranking
 
 A sophisticated multi-agent system for natural language database querying, visualization, and analytics using LangChain, PostgreSQL, and advanced embedding techniques.
