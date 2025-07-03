@@ -1,3 +1,5 @@
+import os
+from dotenv import load_dotenv
 import pandas as pd
 import plotly.express as px
 from langchain.chat_models import ChatOpenAI
@@ -17,13 +19,15 @@ import sqlite3, json
 from typing import List, Tuple
 from FlagEmbedding import FlagReranker
 
+load_dotenv()
+
 embedding_model = SentenceTransformer("BAAI/bge-m3", trust_remote_code=True, truncate_dim =384)
 reranker = FlagReranker('BAAI/bge-reranker-v2-m3', use_fp16=True)
 
 llm = ChatOpenAI(
     model="qwen/qwen-2.5-72b-instruct",
     temperature=0,
-    openai_api_key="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",
+    openai_api_key=os.getenv("OPENAI_API_KEY"),
     openai_api_base="https://openrouter.ai/api/v1",
     request_timeout=30,  
     max_retries=2,       
@@ -57,7 +61,7 @@ def create_table_description(table_name, columns, schema_name="public"):
     description = f"Table {table_name} in {schema_name} schema contains columns: {', '.join(column_descriptions)}"
     return description
 
-def get_relevant_tables_from_cache(
+def get_relavant_tables(
     question: str,
     top_k: int = 10,
     db_path: str = "embeddings.db",
@@ -86,7 +90,7 @@ def get_relevant_tables_from_cache(
                 columns,
                 description,
                 vec_distance_cosine(embedding, ?)  AS distance
-        FROM    snowflake_table_embeddings
+        FROM    table_embeddings
         WHERE   embedding IS NOT NULL
         ORDER BY distance ASC
         LIMIT   50
@@ -280,7 +284,7 @@ def fetch_schema_summary_tool(question: str) -> str:
     try:
         current_state["current_question"] = question
         
-        relevant_tables = get_relevant_tables_from_cache(question, top_k=10)
+        relevant_tables = get_relavant_tables(question, top_k=10)
         
         if not relevant_tables:
             print("[Tool] No relevant tables found")
@@ -745,7 +749,7 @@ def store_result_tables() -> str:
                 embed_conn = sqlite3.connect('embeddings.db')
                 embed_cursor = embed_conn.cursor()
                 embed_cursor.execute('''
-                    DELETE FROM snowflake_table_embeddings 
+                    DELETE FROM table_embeddings 
                     WHERE schema_name = ? AND table_name = ?
                 ''', ("section1", oldest_table))
                 embed_conn.commit()
@@ -824,7 +828,7 @@ def store_result_tables() -> str:
             embed_conn = sqlite3.connect('embeddings.db')
             embed_cursor = embed_conn.cursor()
             embed_cursor.execute('''
-                INSERT OR REPLACE INTO snowflake_table_embeddings 
+                INSERT OR REPLACE INTO table_embeddings 
                 (schema_name, table_name, columns, description, embedding)
                 VALUES (?, ?, ?, ?, ?)
             ''', ("section1", table_name, str(clean_columns), new_table_description, pickle.dumps(new_embedding)))
@@ -995,7 +999,7 @@ def chart_creation_agent_tool(question: str) -> str:
     return chart_result
 
 @tool
-def insights_agent_tool(question: str) -> str:
+def insights_agent_tool() -> str:
     """Generates text answer and insights for current dataframe and handles follow-up questions."""
     current_question = current_state.get("current_question", "")
     df_preview = current_state.get("current_df")
