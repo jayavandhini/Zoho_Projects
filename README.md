@@ -30,7 +30,7 @@ A sophisticated multi-agent system for natural language database querying, visua
 
 1. **Clone the repository**
 ```bash
-git clone <repository-url>
+git clone <(https://github.com/jayavandhini/Zoho_Projects)>
 cd langchain-reranker
 ```
 
