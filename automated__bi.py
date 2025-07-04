@@ -1,5 +1,7 @@
+import os
 import pandas as pd
 import plotly.express as px
+from dotenv import load_dotenv
 from langchain.chat_models import ChatOpenAI
 from langchain.agents import initialize_agent, AgentType
 from langchain.prompts import PromptTemplate
@@ -16,13 +18,14 @@ import pickle
 import sqlite3, json
 from typing import List, Tuple
 
+load_dotenv()
 
 embedding_model = SentenceTransformer("BAAI/bge-m3", trust_remote_code=True, truncate_dim =384)
 
 llm = ChatOpenAI(
     model="qwen/qwen-2.5-72b-instruct",
     temperature=0,
-    openai_api_key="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",
+    openai_api_key=os.getenv("OPENAI_API_KEY"),
     openai_api_base="https://openrouter.ai/api/v1",
     request_timeout=30,  
     max_retries=2,       
