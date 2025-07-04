@@ -1,9 +1,17 @@
-# Files info:
-- Langchain_reranker - latest bi agent with (rag + reranker) for fetching relevant tables.
-- embedtable - Independent code for generating table embeddings (bge-m3 used)
-- mcp - Codes which involves mcp
-         - hybrid_automated - Integrated add row mcp tool (from zoho analytics sdk) with the existing langchain tools.
-         - analytics - mcp server file of the above mentioned add row mcp tool.
+## Files info
+
+Automated_bi.py – Latest version of the BI agent without reranker for fetching relevant tables.
+
+Langchain_reranker.py – Latest version of the BI agent with RAG and reranker for fetching relevant tables.
+
+embedtable.py – Standalone module for generating table embeddings (uses bge-m3).
+
+mcp/ – Contains code related to MCP:
+
+hybrid_automated.py – Integrates the Add Row MCP tool (from Zoho Analytics SDK) with the existing LangChain tools.
+
+analytics.py – MCP server file for the above-mentioned Add Row MCP tool.
+
    
 # LangChain Data Analytics Agent with RAG & Reranking
 
@@ -30,8 +38,7 @@ A sophisticated multi-agent system for natural language database querying, visua
 
 1. **Clone the repository**
 ```bash
-git clone <(https://github.com/jayavandhini/Zoho_Projects)>
-cd langchain-reranker
+git clone https://github.com/jayavandhini/Zoho_Projects
 ```
 
 2. **Install dependencies**
