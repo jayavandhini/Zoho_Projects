@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<head><title>Consent</title></head>
+<body>
+    <h2>Consent</h2>
+    <p><%= user.username %>, do you authorize <%= client_name %> to access your data?</p>
+    <form method="POST" action="/consent">
+        <button type="submit" name="decision" value="approve">Approve</button>
+        <button type="submit" name="decision" value="deny">Deny</button>
+    </form>
+</body>
+</html>
