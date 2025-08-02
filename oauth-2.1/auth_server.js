@@ -1,0 +1,295 @@
+const express = require('express');
+const crypto = require('crypto');
+const session = require('express-session');
+const path = require('path');
+const sqlite3 = require('sqlite3').verbose();
+
+const app = express();
+const PORT = 3000;
+const DB_PATH = path.join(__dirname, 'clients.db');
+const db = new sqlite3.Database(DB_PATH, (err) => {
+    if (err) return console.error('DB Connection Error:', err.message);
+    console.log('Connected to SQLite database');
+});
+
+const clients = {};
+db.serialize(() => {
+    db.run(`CREATE TABLE IF NOT EXISTS clients (
+        client_id TEXT PRIMARY KEY,
+        client_name TEXT,
+        redirect_uris TEXT,
+        grant_types TEXT,
+        response_types TEXT,
+        token_endpoint_auth_method TEXT,
+        scope TEXT
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS tokens (
+        access_token TEXT PRIMARY KEY,
+        client_id TEXT,
+        username TEXT,
+        refresh_token TEXT,
+        scope TEXT,
+        expires_at INTEGER
+    )`);
+
+    db.all("SELECT * FROM clients", [], (err, rows) => {
+        if (err) return console.error('DB Read Error:', err.message);
+        rows.forEach(row => {
+            clients[row.client_id] = {
+                client_id: row.client_id,
+                client_name: row.client_name,
+                redirect_uris: JSON.parse(row.redirect_uris),
+                grant_types: JSON.parse(row.grant_types),
+                response_types: JSON.parse(row.response_types),
+                token_endpoint_auth_method: row.token_endpoint_auth_method,
+                scope: row.scope
+            };
+        });
+        console.log('Loaded clients from DB:', Object.keys(clients));
+    });
+});
+
+app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(session({ secret: 'secret123', resave: false, saveUninitialized: true }));
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+
+const codes = {};
+
+setInterval(() => {
+    const now = Date.now();
+    Object.keys(codes).forEach(code => {
+        if (now - codes[code].created_at > 600000) delete codes[code];
+    });
+}, 300000);
+
+app.post('/register', (req, res) => {
+    const { client_name, redirect_uris, grant_types, token_endpoint_auth_method, scope, response_types } = req.body;
+    if (!client_name || !redirect_uris) return res.status(400).json({ error: 'Missing required fields' });
+
+    const client_id = crypto.randomUUID();
+    const client = {
+        client_id,
+        client_name,
+        redirect_uris,
+        grant_types,
+        response_types,
+        token_endpoint_auth_method,
+        scope
+    };
+
+    clients[client_id] = client;
+
+    db.run(`INSERT INTO clients VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
+        client_id,
+        client_name,
+        JSON.stringify(redirect_uris),
+        JSON.stringify(grant_types),
+        JSON.stringify(response_types),
+        token_endpoint_auth_method,
+        scope,
+    ], (err) => {
+        if (err) return res.status(500).json({ error: 'Internal server error' });
+        res.status(201).json({ 
+            client_id, 
+            redirect_uris, 
+            token_endpoint_auth_method, 
+            scope, 
+            response_types 
+        });
+    });
+});
+
+app.get('/authorize', (req, res) => {
+    const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
+    const client = clients[client_id];
+
+    if (!client || !client.redirect_uris.includes(redirect_uri)) return res.status(400).send('Invalid client or redirect URI');
+    if (response_type !== 'code') return res.status(400).send('Unsupported response type');
+    if (code_challenge_method !== 'S256' || !code_challenge) return res.status(400).send('Invalid PKCE setup');
+
+    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
+    if (req.session.user) return res.redirect('/consent');
+    res.render('login');
+});
+
+app.post('/login', (req, res) => {
+    const { username } = req.body;
+    if (!username) return res.status(400).send("Username required");
+    req.session.user = { username };
+    res.redirect('/consent');
+});
+
+app.get('/consent', (req, res) => {
+    const { user, oauthRequest } = req.session;
+    if (!user || !oauthRequest) return res.redirect('/authorize');
+    const client = clients[oauthRequest.client_id];
+    res.render('consent', { user, client_name: client.client_name });
+});
+
+app.post('/consent', (req, res) => {
+    const { decision } = req.body;
+    const { user, oauthRequest } = req.session;
+    const { client_id, redirect_uri, code_challenge, code_challenge_method, state } = oauthRequest;
+
+    if (decision !== 'approve') {
+        const url = new URL(redirect_uri);
+        url.searchParams.set('error', 'access_denied');
+        if (state) url.searchParams.set('state', state);
+        return res.redirect(url.toString());
+    }
+
+    const code = crypto.randomBytes(16).toString('hex');
+    codes[code] = { client_id, redirect_uri, code_challenge, code_challenge_method, user, created_at: Date.now() };
+
+    const url = new URL(redirect_uri);
+    url.searchParams.set('code', code);
+    if (state) url.searchParams.set('state', state);
+    res.redirect(url.toString());
+});
+
+app.get('/logout', (req, res) => {
+    req.session.destroy((err) => {
+        if (err) {
+            console.error('Session destroy error:', err);
+            return res.status(500).send('Could not log out');
+        }
+        res.clearCookie('connect.sid'); // Clear the session cookie
+        res.send('Logged out successfully. You can now <a href="/authorize">login as a different user</a>');
+    });
+});
+
+app.post('/logout', (req, res) => {
+    req.session.destroy((err) => {
+        if (err) {
+            console.error('Session destroy error:', err);
+            return res.status(500).json({ error: 'Could not log out' });
+        }
+        res.clearCookie('connect.sid');
+        res.json({ message: 'Logged out successfully' });
+    });
+});
+
+app.get('/debug-session', (req, res) => {
+    res.json({
+        sessionID: req.sessionID,
+        user: req.session.user || 'No user logged in',
+        oauthRequest: req.session.oauthRequest || 'No OAuth request'
+    });
+});
+
+app.post('/token', express.urlencoded({ extended: true }), (req, res) => {
+    console.log('[DEBUG] /token hit with grant_type:', req.body.grant_type);
+    const { grant_type, code, code_verifier, redirect_uri, client_id, refresh_token } = req.body;
+    const expires_in = 3600;
+    const client = clients[client_id];
+    if (!client) return res.status(401).send('Unknown client');
+    
+
+    if (grant_type === 'authorization_code') {
+        const authCode = codes[code];
+        if (!authCode || authCode.client_id !== client_id || authCode.redirect_uri !== redirect_uri) return res.status(400).json({ error: 'invalid_grant' });
+        if (Date.now() - authCode.created_at > 600000) return res.status(400).json({ error: 'expired_code' });
+
+        const expected = base64urlencode(crypto.createHash('sha256').update(code_verifier).digest());
+        if (authCode.code_challenge !== expected) return res.status(400).json({ error: 'invalid_grant', error_description: 'PKCE verification failed' });
+
+        const access_token = crypto.randomBytes(32).toString('hex');
+        const new_refresh_token = crypto.randomBytes(32).toString('hex');
+        const expires_at = Date.now() + expires_in * 1000;
+    
+        db.run(`INSERT INTO tokens VALUES (?, ?, ?, ?, ?, ?)`, [
+            access_token,
+            client_id,
+            authCode.user.username,
+            new_refresh_token,
+            authCode.scope,
+            expires_at
+        ], (err) => {
+            if (err) console.error("Token save error:", err.message);
+        });
+
+        delete codes[code];
+        res.json({ access_token, token_type: 'Bearer', refresh_token: new_refresh_token, scope: authCode.scope, expires_in });
+    }
+    else if (grant_type === 'refresh_token') {  
+        db.get("SELECT * FROM tokens WHERE refresh_token = ?", [refresh_token], (err, row) => {
+            if (err || !row) {
+                return res.status(400).json({ error: 'invalid_grant' });
+            }
+            
+            const new_access_token = crypto.randomBytes(32).toString('hex');
+            const new_refresh_token = crypto.randomBytes(32).toString('hex');
+            const expires_at = Date.now() + expires_in * 1000;
+            
+            db.run(`UPDATE tokens SET access_token = ?, refresh_token = ?, expires_at = ? WHERE refresh_token = ?`, 
+                [new_access_token, new_refresh_token, expires_at, refresh_token], (err) => {
+                if (err) console.error("Token refresh error:", err.message);
+            });
+            
+            res.json({ 
+                access_token: new_access_token, 
+                token_type: 'Bearer', 
+                refresh_token: new_refresh_token, 
+                expires_in 
+            });
+        });
+    }
+    else {
+        res.status(400).json({ error: 'unsupported_grant_type' });
+    }
+});
+
+app.post('/introspect', express.urlencoded({ extended: true }), (req, res) => {
+    const { token} = req.body;
+    
+    console.log(`[DEBUG] Introspection request -  token: ${token}`);
+
+    
+    db.get("SELECT * FROM tokens WHERE access_token = ?", [token], (err, row) => {
+        console.log(`[DEBUG] DB query error:`, err);
+        console.log(`[DEBUG] Token row found:`, row);
+        console.log(`[DEBUG] Current time: ${Date.now()}`);
+        console.log(`[DEBUG] Token expires at: ${row?.expires_at}`);
+        
+        if (err) {
+            console.log(`[DEBUG] Database error during introspection`);
+            return res.status(500).json({
+                error: 'server_error',
+                error_description: 'Internal server error'
+            });
+        }
+        
+        if (!row || Date.now() > row.expires_at) {
+            return res.status(401)
+                .set('WWW-Authenticate', 'Bearer error="invalid_token", error_description="Token expired or invalid"')
+                .json({ error: 'invalid_token', error_description: 'The access token has expired' });
+        }
+        
+        
+        console.log(`[DEBUG] Token is active for user: ${row.username}`);
+        
+        const exp = Math.floor(row.expires_at / 1000); // Convert to Unix timestamp (seconds)
+        const iat = Math.floor((row.expires_at - 3600000) / 1000); // Issued time (assuming 1 hour validity)
+        
+        res.json({
+            active: true,
+            sub: row.username,              // Subject (user identifier)
+            client_id: row.client_id,       // Client that the token was issued to
+            exp: exp,                       // Expiration time (Unix timestamp)
+            iat: iat,                       // Issued at time (Unix timestamp)
+            scope: row.scope || '',         // Authorized scopes
+            token_type: 'Bearer'            // Token type
+        });
+    });
+});
+
+function base64urlencode(buffer) {
+    return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+app.listen(PORT, () => {
+    console.log(`Auth server running at http://localhost:${PORT}`);
+});
