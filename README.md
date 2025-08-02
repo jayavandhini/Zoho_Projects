@@ -25,6 +25,8 @@
 * **OAuth 2.1 Server URL**
   `https://oauth-server-drc6.onrender.com`
 
+  you can find the documentation in - remote-mcp-server-with-oauth-2.1-documentation
+
 ---
 
 ### Claude Integration
