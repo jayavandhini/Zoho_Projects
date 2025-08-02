@@ -66,8 +66,21 @@ setInterval(() => {
 }, 300000);
 
 app.post('/register', (req, res) => {
-    const { client_name, redirect_uris, grant_types, token_endpoint_auth_method, scope, response_types } = req.body;
-    if (!client_name || !redirect_uris) return res.status(400).json({ error: 'Missing required fields' });
+    const {
+        client_name,
+        redirect_uris,
+        grant_types,
+        token_endpoint_auth_method,
+        scope,
+        response_types
+    } = req.body;
+
+    console.log(" Received registration request with body:", req.body);
+
+    if (!client_name || !redirect_uris) {
+        console.warn("Missing required fields: client_name or redirect_uris");
+        return res.status(400).json({ error: 'Missing required fields' });
+    }
 
     const client_id = crypto.randomUUID();
     const client = {
@@ -81,26 +94,37 @@ app.post('/register', (req, res) => {
     };
 
     clients[client_id] = client;
+    console.log(" Generated new client ID:", client_id);
+    console.log("Saving client in memory and DB:", client);
 
-    db.run(`INSERT INTO clients VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [
-        client_id,
-        client_name,
-        JSON.stringify(redirect_uris),
-        JSON.stringify(grant_types),
-        JSON.stringify(response_types),
-        token_endpoint_auth_method,
-        scope,
-    ], (err) => {
-        if (err) return res.status(500).json({ error: 'Internal server error' });
-        res.status(201).json({ 
-            client_id, 
-            redirect_uris, 
-            token_endpoint_auth_method, 
-            scope, 
-            response_types 
-        });
-    });
+    db.run(
+        `INSERT INTO clients VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+            client_id,
+            client_name,
+            JSON.stringify(redirect_uris),
+            JSON.stringify(grant_types),
+            JSON.stringify(response_types),
+            token_endpoint_auth_method,
+            scope
+        ],
+        (err) => {
+            if (err) {
+                console.error("DB insert failed:", err.message);
+                return res.status(500).json({ error: 'Internal server error' });
+            }
+            console.log(" Client successfully registered:", client_id);
+            res.status(201).json({
+                client_id,
+                redirect_uris,
+                token_endpoint_auth_method,
+                scope,
+                response_types
+            });
+        }
+    );
 });
+
 
 app.get('/authorize', (req, res) => {
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
