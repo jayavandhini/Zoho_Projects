@@ -143,39 +143,61 @@ app.post('/register', (req, res) => {
 
 app.get('/authorize', (req, res) => {
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
+    
+    console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
+    console.log(`[DEBUG] Existing clients:`, Object.keys(clients));
+    
     const client = clients[client_id];
 
     if (!client) {
-        return res.status(401).json({
-            error: 'unauthorized_client',                    
-            error_description: 'Client not registered',   
-            registration_endpoint: '/register'              
-        });
+        console.log(`[DEBUG] Client ${client_id} not registered, returning 401 with WWW-Authenticate header`);
+        
+        const baseUrl = `${req.protocol}://${req.get('host')}`;
+        const wwwAuthHeader = `Bearer realm="MCP OAuth Server", resource_metadata_uri="${baseUrl}/.well-known/oauth-protected-resource"`;
+        
+        return res.status(401)
+            .header('WWW-Authenticate', wwwAuthHeader) 
+            .json({
+                error: 'unauthorized_client',
+                error_description: 'The client is not authorized to request an authorization code using this method.',
+                error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
+            });
     }
 
     if (!client.redirect_uris.includes(redirect_uri)) {
+        console.error('[DEBUG] Invalid redirect URI');
         return res.status(400).json({
             error: 'invalid_request',
-            error_description: 'Invalid redirect URI'
+            error_description: 'The redirect_uri parameter does not match a pre-registered value.',
+            error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
         });
     }
 
     if (response_type !== 'code') {
         return res.status(400).json({
             error: 'unsupported_response_type',
-            error_description: 'Only authorization code flow supported'
+            error_description: 'The authorization server does not support obtaining an authorization code using this method.',
+            error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
         });
     }
 
     if (code_challenge_method !== 'S256' || !code_challenge) {
         return res.status(400).json({
             error: 'invalid_request',
-            error_description: 'PKCE with S256 is required'
+            error_description: 'Code challenge using S256 method is required.',
+            error_uri: 'https://tools.ietf.org/html/rfc7636#section-4.4.1'
         });
     }
 
+    console.log('[DEBUG] All validations passed, saving OAuth request to session');
     req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
-    if (req.session.user) return res.redirect('/consent');
+    
+    if (req.session.user) {
+        console.log('[DEBUG] User already logged in, redirecting to consent');
+        return res.redirect('/consent');
+    }
+    
+    console.log('[DEBUG] No user session, rendering login page');
     res.render('login');
 });
 

@@ -21,22 +21,32 @@ async def oauth_metadata():
         "issuer": baseUrl,
         "authorization_endpoint": f"{baseUrl}/authorize",
         "token_endpoint": f"{baseUrl}/token",
-        "token_introspection_endpoint": f"{baseUrl}/introspect",  # Updated to OAuth 2.0 standard
+        "token_introspection_endpoint": f"{baseUrl}/introspect", 
         "registration_endpoint": f"{baseUrl}/register",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "client_credentials", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
+        "registration_endpoint_supported": "true",
+    })
+
+@metadata_router.get("/.well-known/oauth-protected-resource")
+async def oauth_metadata():
+    return JSONResponse({
+        "resource": baseUrl,
+        "authorization_servers": f"{baseUrl}/authorize",
+        "scopes_supported": ["openid", "profile", "mcp:read", "mcp:tools", "mcp:prompts"],        "token_introspection_endpoint": f"{baseUrl}/introspect", 
+        "bearer_methods_supported": ["header"],
+        "resource_documentation": f"{baseUrl}/docs",
+        "mcp_protocol_version": "2025-06-18",
+        "resource_type": "oauth-authorization-server"
     })
 
 class MCPServer:
     def __init__(self):
-        # Get OAuth 2.0 client credentials from environment
         auth_server_url = os.environ.get("AUTH_SERVER_URL", baseUrl)
 
-        
         logger.info(f"Initializing MCP server with auth server: {auth_server_url}")
         
-        # Initialize controller with OAuth 2.0 credentials
         self.controller = MCPStreamableController(
             auth_server_url=auth_server_url
         )

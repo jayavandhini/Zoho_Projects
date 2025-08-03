@@ -22,7 +22,6 @@ class AuthHeaderMiddleware(BaseHTTPMiddleware):
         Returns user ID (sub) if valid, None if invalid
         """
         try:
-            # Introspect token via the auth server
             response = requests.post(
                 f"{self.auth_server_url}/introspect",
                 headers={ 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -61,11 +60,9 @@ class AuthHeaderMiddleware(BaseHTTPMiddleware):
         """Permits unauthenticated requests only for the metadata endpoint and the initialize method."""
         path = request.url.path
         
-        # Allow unauthenticated access to well-known endpoints
         if path.startswith("/.well-known/") or "/.well-known/" in path:
             return await call_next(request)
 
-        # Allow initialize method
         if request.method == "POST":
             try:
                 body = await request.json()
@@ -74,7 +71,6 @@ class AuthHeaderMiddleware(BaseHTTPMiddleware):
             except:
                 pass
 
-        # Check for Authorization header
         auth_header = request.headers.get("authorization", "")
         if not auth_header.startswith("Bearer "):
             return JSONResponse(
@@ -83,7 +79,6 @@ class AuthHeaderMiddleware(BaseHTTPMiddleware):
                 headers={"WWW-Authenticate": 'Bearer realm="mcp-server"'}
             )
 
-        # Extract and validate token
         token = auth_header.split(" ")[1]
         print(f"[DEBUG] AuthHeaderMiddleware extracted token: {token}")
         
@@ -100,7 +95,6 @@ class AuthHeaderMiddleware(BaseHTTPMiddleware):
                 }
             )
 
-        # Add user_id to request state for later use
         request.state.user_id = user_id
         return await call_next(request)
 
@@ -112,13 +106,11 @@ class TokenValidationMiddleware(Middleware):
     """
     
     def __init__(self):
-        # No longer needs auth_server_url since validation is done at HTTP level
         pass
     
     async def on_call_tool(self, ctx: MiddlewareContext, call_next):
         request = ctx.fastmcp_context.request_context.request
         
-        # Get user_id from request state (set by AuthHeaderMiddleware)
         user_id = getattr(request.state, 'user_id', None)
         if user_id:
             print(f"[DEBUG] User ID available in tool context: {user_id}")
@@ -128,7 +120,6 @@ class TokenValidationMiddleware(Middleware):
     async def on_list_tools(self, ctx: MiddlewareContext, call_next):
         request = ctx.fastmcp_context.request_context.request
         
-        # Get user_id from request state (set by AuthHeaderMiddleware)
         user_id = getattr(request.state, 'user_id', None)
         if user_id:
             print(f"[DEBUG] User ID available in list_tools context: {user_id}")
@@ -138,7 +129,6 @@ class TokenValidationMiddleware(Middleware):
     async def on_list_resources(self, ctx: MiddlewareContext, call_next):
         request = ctx.fastmcp_context.request_context.request
         
-        # Get user_id from request state (set by AuthHeaderMiddleware)
         user_id = getattr(request.state, 'user_id', None)
         if user_id:
             print(f"[DEBUG] User ID available in list_resources context: {user_id}")
@@ -148,7 +138,6 @@ class TokenValidationMiddleware(Middleware):
     async def on_list_prompts(self, ctx: MiddlewareContext, call_next):
         request = ctx.fastmcp_context.request_context.request
         
-        # Get user_id from request state (set by AuthHeaderMiddleware)
         user_id = getattr(request.state, 'user_id', None)
         if user_id:
             print(f"[DEBUG] User ID available in list_prompts context: {user_id}")

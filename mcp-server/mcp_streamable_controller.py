@@ -37,10 +37,9 @@ class MCPStreamableController:
         )
         logger.info("FastMCP instance created")
 
-        # Add MCP middleware (no longer needs auth_server_url)
         try:
             logger.info("Creating token validation middleware...")
-            token_middleware = TokenValidationMiddleware()  # Removed auth_server_url parameter
+            token_middleware = TokenValidationMiddleware()  
             logger.info("Adding middleware to MCP server...")
             self.mcp_server.add_middleware(token_middleware)
             logger.info("Middleware added successfully")
@@ -48,19 +47,16 @@ class MCPStreamableController:
             logger.error(f"Failed to add middleware: {e}")
             raise
 
-        # Register tools
         try:
             self._register_tools()
         except Exception as e:
             logger.error(f"Failed to register tools: {e}")
             raise
 
-        # Get the HTTP app and add Starlette middleware
         try:
             logger.info("Creating HTTP app...")
             self.app = self.mcp_server.http_app(path="/")
             logger.info("Adding auth header middleware...")
-            # Pass auth_server_url to AuthHeaderMiddleware
             self.app.add_middleware(AuthHeaderMiddleware, auth_server_url=self.auth_server_url)
             logger.info("Server setup complete")
         except Exception as e:
