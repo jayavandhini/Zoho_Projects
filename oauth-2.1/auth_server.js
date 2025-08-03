@@ -219,7 +219,7 @@ app.get('/consent', (req, res) => {
 app.post('/consent', (req, res) => {
     const { decision } = req.body;
     const { user, oauthRequest } = req.session;
-    const { client_id, redirect_uri, code_challenge, code_challenge_method, state } = oauthRequest;
+    const { client_id, redirect_uri, code_challenge, code_challenge_method, state, scope } = oauthRequest;
 
     if (decision !== 'approve') {
         const url = new URL(redirect_uri);
@@ -229,13 +229,23 @@ app.post('/consent', (req, res) => {
     }
 
     const code = crypto.randomBytes(16).toString('hex');
-    codes[code] = { client_id, redirect_uri, code_challenge, code_challenge_method, user, created_at: Date.now() };
+
+    codes[code] = {
+        client_id,
+        redirect_uri,
+        code_challenge,
+        code_challenge_method,
+        user,
+        scope: scope || 'openid profile',
+        created_at: Date.now()
+    };
 
     const url = new URL(redirect_uri);
     url.searchParams.set('code', code);
     if (state) url.searchParams.set('state', state);
     res.redirect(url.toString());
 });
+
 
 app.get('/logout', (req, res) => {
     req.session.destroy((err) => {
