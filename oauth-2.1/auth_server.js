@@ -86,6 +86,13 @@ app.post('/register', (req, res) => {
         token_endpoint_auth_method,
     } = req.body;
 
+    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
+    if (err) return console.error('Error fetching clients:', err.message);
+    console.log('before client registration');
+    console.log('Registered clients:', rows);
+    });
+
+
     if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
         return res.status(400).json({ 
             error: 'invalid_redirect_uri',
@@ -145,11 +152,23 @@ app.post('/register', (req, res) => {
             scope,
                 });
     });
+
+    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
+    if (err) return console.error('Error fetching clients:', err.message);
+    console.log('After client registration');
+    console.log('Registered clients:', rows);
+    });
+
 });
 
 
 app.get('/authorize', (req, res) => {
     console.log(`[DEBUG] /authorize query:`, req.query);
+    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
+    if (err) return console.error('Error fetching clients:', err.message);
+    console.log('Registered clients:', rows);
+    });
+
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
     
     console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
@@ -159,10 +178,8 @@ app.get('/authorize', (req, res) => {
 
     // Case 1: Client is not registered — return 401 with WWW-Authenticate header
     if (!client) {
-        console.log(`[DEBUG] Client ${client_id} not registered, returning 401 with WWW-Authenticate header`);
-        return res.status(401)
-            .set('WWW-Authenticate', 'Basic realm="client_auth"')
-            .json({ error: 'invalid_client', error_description: 'Client authentication failed' });
+        console.log(`[DEBUG] Client ${client_id} not registered, redirecting to redirect uri with error msg`);
+        return redirectWithError('invalid_client','Client authentication failed');
     }
 
     // Case 2: Redirect URI is invalid — return 400 (since we can't redirect)
@@ -290,6 +307,13 @@ app.get('/debug-session', (req, res) => {
 
 app.post('/token', express.urlencoded({ extended: true }), (req, res) => {
     console.log('[DEBUG] /token hit with grant_type:', req.body.grant_type);
+    db.all(`SELECT * FROM tokens 
+        WHERE expires_at > strftime('%s','now') * 1000 
+        ORDER BY expires_at DESC`, [], (err, rows) => {
+    if (err) return console.error('Error fetching tokens:', err.message);
+    console.log('Active tokens:', rows);
+    });
+
     const { grant_type, code, code_verifier, redirect_uri, client_id, refresh_token } = req.body;
     const expires_in = 3600;
     const client = clients[client_id];
@@ -354,6 +378,13 @@ app.post('/introspect', express.urlencoded({ extended: true }), (req, res) => {
     const { token} = req.body;
     
     console.log(`[DEBUG] Introspection request -  token: ${token}`);
+    db.all(`SELECT * FROM tokens 
+        WHERE expires_at > strftime('%s','now') * 1000 
+        ORDER BY expires_at DESC`, [], (err, rows) => {
+    if (err) return console.error('Error fetching tokens:', err.message);
+    console.log('Active tokens:', rows);
+    });
+
 
     
     db.get("SELECT * FROM tokens WHERE access_token = ?", [token], (err, row) => {
@@ -393,6 +424,8 @@ app.post('/introspect', express.urlencoded({ extended: true }), (req, res) => {
         });
     });
 });
+
+
 
 function base64urlencode(buffer) {
     return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
