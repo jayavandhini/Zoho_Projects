@@ -401,9 +401,17 @@ app.post('/introspect', express.urlencoded({ extended: true }), (req, res) => {
             });
         }
         
-        if (!row || Date.now() > row.expires_at) {
+        if (!row) {
+            console.log('[DEBUG] No token found in DB for this access token');
             return res.status(401)
-                .set('WWW-Authenticate', 'Bearer error="invalid_token", error_description="Token expired or invalid"')
+                .set('WWW-Authenticate', 'Bearer error="invalid_token", error_description="Token not found"')
+                .json({ error: 'invalid_token', error_description: 'Token not found' });
+        }
+
+        if (row.expires_at < Date.now()) {
+            console.log(`[DEBUG] Token expired at ${row.expires_at}`);
+            return res.status(401)
+                .set('WWW-Authenticate', 'Bearer error="invalid_token", error_description="Token expired"')
                 .json({ error: 'invalid_token', error_description: 'The access token has expired' });
         }
         
