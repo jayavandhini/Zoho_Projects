@@ -71,9 +71,9 @@ app.post('/register', (req, res) => {
         client_name, 
         redirect_uris, 
         grant_types = ['authorization_code', 'refresh_token'], 
-        response_types = ['code'],
-        token_endpoint_auth_method = 'none',  
+        response_types = ['code'],  
         scope = 'openid profile',
+        token_endpoint_auth_method,
     } = req.body;
 
     if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
@@ -103,9 +103,8 @@ app.post('/register', (req, res) => {
         redirect_uris,
         grant_types,
         response_types,
-        token_endpoint_auth_method: 'none', 
+        token_endpoint_auth_method, 
         scope,
-        client_id_issued_at
     };
 
     clients[client_id] = client;
@@ -133,7 +132,7 @@ app.post('/register', (req, res) => {
             redirect_uris,
             grant_types,
             response_types,
-            token_endpoint_auth_method: 'none', 
+            token_endpoint_auth_method, 
             scope,
             client_id_issued_at
         });
@@ -160,7 +159,6 @@ app.get('/authorize', (req, res) => {
             .json({
                 error: 'unauthorized_client',
                 error_description: 'The client is not authorized to request an authorization code using this method.',
-                error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
             });
     }
 
@@ -169,7 +167,6 @@ app.get('/authorize', (req, res) => {
         return res.status(400).json({
             error: 'invalid_request',
             error_description: 'The redirect_uri parameter does not match a pre-registered value.',
-            error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
         });
     }
 
@@ -177,7 +174,6 @@ app.get('/authorize', (req, res) => {
         return res.status(400).json({
             error: 'unsupported_response_type',
             error_description: 'The authorization server does not support obtaining an authorization code using this method.',
-            error_uri: 'https://tools.ietf.org/html/rfc6749#section-4.1.2.1'
         });
     }
 
@@ -185,7 +181,6 @@ app.get('/authorize', (req, res) => {
         return res.status(400).json({
             error: 'invalid_request',
             error_description: 'Code challenge using S256 method is required.',
-            error_uri: 'https://tools.ietf.org/html/rfc7636#section-4.4.1'
         });
     }
 
