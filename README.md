@@ -1,4 +1,54 @@
-## Files info
+
+
+## Remote MCP Server with OAuth 2.1 Integration
+
+
+```
+├── mcp-server/                      # Remote MCP server with OAuth 2.1 integration
+│   ├── mcpauthmiddleware.py         # Middleware for OAuth token validation and auth headers
+│   ├── mcp_streamable_controller.py # MCP server setup and tool registration
+│   └── server.py                    # Main server file with /.well-known/ endpoint and init function
+│
+├── oauth-2.1/                       # Standalone OAuth 2.1 authorization server
+│   ├── auth_server.py               # Defines OAuth endpoints and server initialization
+│   ├── views/                       # Login and consent pages
+│   └── clients.db                   # SQLite database for clients and tokens
+```
+
+---
+
+### Hosted Endpoints
+
+* **MCP Server URL**
+  `https://zoho-projects-2.onrender.com/date-time-server`
+
+* **OAuth 2.1 Server URL**
+  `https://oauth-server-drc6.onrender.com`
+
+* **Complete documentation and implementation details** - remote-mcp-server-with-oauth-2.1-documentation
+
+---
+
+### Claude Integration
+
+To integrate this MCP server with Claude, update your Claude configuration file as follows:
+
+```json
+{
+  "mcpServers": {
+    "date-time": {
+      "command": "npx",
+      "args": [
+        "mcp-remote",
+        "https://zoho-projects-2.onrender.com/date-time-server/"
+      ]
+    }
+  }
+}
+```
+---
+
+## Langchain related files
 
 Automated_bi.py – Latest version of the BI agent without reranker for fetching relevant tables.
 
