@@ -164,34 +164,9 @@ app.post('/register', (req, res) => {
 
 app.get('/authorize', (req, res) => {
     console.log(`[DEBUG] /authorize query:`, req.query);
-    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
-    if (err) return console.error('Error fetching clients:', err.message);
-    console.log('Registered clients:', rows);
-    });
 
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
-    
-    console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
-    console.log(`[DEBUG] Existing clients:`, Object.keys(clients));
-    
-    const client = clients[client_id];
 
-    // Case 1: Client is not registered — return 401 with WWW-Authenticate header
-    if (!client) {
-        console.log(`[DEBUG] Client ${client_id} not registered, redirecting to redirect uri with error msg`);
-        return redirectWithError('invalid_client','Client authentication failed');
-    }
-
-    // Case 2: Redirect URI is invalid — return 400 (since we can't redirect)
-    if (!client.redirect_uris.includes(redirect_uri)) {
-        console.error('[DEBUG] Invalid redirect URI');
-        return res.status(400).json({
-            error: 'invalid_request',
-            error_description: 'The redirect_uri parameter does not match a pre-registered value.',
-        });
-    }
-
-    // Helper to redirect with error
     const redirectWithError = (error, error_description) => {
         const url = new URL(redirect_uri);
         url.searchParams.set('error', error);
@@ -200,25 +175,39 @@ app.get('/authorize', (req, res) => {
         return res.redirect(url.toString());
     };
 
-    // Case 3: Unsupported response type
+    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
+        if (err) return console.error('Error fetching clients:', err.message);
+        console.log('Registered clients:', rows);
+    });
+
+    console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
+    console.log(`[DEBUG] Existing clients:`, Object.keys(clients));
+
+    const client = clients[client_id];
+
+    if (!client) {
+        return redirectWithError('invalid_client','Client authentication failed');
+    }
+
+    if (!client.redirect_uris.includes(redirect_uri)) {
+        return res.status(400).json({
+            error: 'invalid_request',
+            error_description: 'The redirect_uri parameter does not match a pre-registered value.',
+        });
+    }
+
     if (response_type !== 'code') {
         return redirectWithError('unsupported_response_type', 'The authorization server does not support obtaining an authorization code using this method.');
     }
 
-    // Case 4: Missing or invalid PKCE challenge
     if (code_challenge_method !== 'S256' || !code_challenge) {
         return redirectWithError('invalid_request', 'Code challenge using S256 method is required.');
     }
 
-    // Case 5: Invalid scope
-    if (scope && !client.allowed_scopes.includes(scope)) {
-        return redirectWithError('invalid_scope', 'The requested scope is invalid, unknown, or malformed.');
-    }
 
-    // All validations passed
     console.log('[DEBUG] All validations passed, saving OAuth request to session');
-    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
-    
+    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state, scope };
+
     if (req.session.user) {
         console.log('[DEBUG] User already logged in, redirecting to consent');
         return res.redirect('/consent');
@@ -227,7 +216,6 @@ app.get('/authorize', (req, res) => {
     console.log('[DEBUG] No user session, rendering login page');
     res.render('login');
 });
-
 
 
 app.post('/login', (req, res) => {
