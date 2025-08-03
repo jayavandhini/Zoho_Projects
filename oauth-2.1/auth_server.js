@@ -66,6 +66,7 @@ setInterval(() => {
 }, 300000);
 
 app.post('/register', (req, res) => {
+    console.log(`[DEBUG] /register called `);
     const { 
         client_name, 
         redirect_uris, 
@@ -73,7 +74,6 @@ app.post('/register', (req, res) => {
         response_types = ['code'],
         token_endpoint_auth_method = 'none',  
         scope = 'openid profile',
-        application_type = 'web'
     } = req.body;
 
     if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
@@ -105,7 +105,6 @@ app.post('/register', (req, res) => {
         response_types,
         token_endpoint_auth_method: 'none', 
         scope,
-        application_type,
         client_id_issued_at
     };
 
