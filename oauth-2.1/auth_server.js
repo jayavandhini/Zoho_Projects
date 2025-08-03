@@ -105,7 +105,6 @@ app.post('/register', (req, res) => {
     }
 
     const client_id = crypto.randomUUID();
-    const client_id_issued_at = Math.floor(Date.now() / 1000);
     
     const client = {
         client_id,
@@ -144,8 +143,7 @@ app.post('/register', (req, res) => {
             response_types,
             token_endpoint_auth_method: token_endpoint_auth_method || 'none',
             scope,
-            client_id_issued_at
-        });
+                });
     });
 });
 
@@ -159,20 +157,15 @@ app.get('/authorize', (req, res) => {
     
     const client = clients[client_id];
 
+    // Case 1: Client is not registered — return 401 with WWW-Authenticate header
     if (!client) {
         console.log(`[DEBUG] Client ${client_id} not registered, returning 401 with WWW-Authenticate header`);
-        
-        const baseUrl = `${req.protocol}://${req.get('host')}`;
-        const wwwAuthHeader = `Bearer realm="MCP OAuth Server", resource_metadata_uri="${baseUrl}/.well-known/oauth-protected-resource"`;
-        
         return res.status(401)
-            .header('WWW-Authenticate', wwwAuthHeader) 
-            .json({
-                error: 'unauthorized_client',
-                error_description: 'The client is not authorized to request an authorization code using this method.',
-            });
+            .set('WWW-Authenticate', 'Basic realm="client_auth"')
+            .json({ error: 'invalid_client', error_description: 'Client authentication failed' });
     }
 
+    // Case 2: Redirect URI is invalid — return 400 (since we can't redirect)
     if (!client.redirect_uris.includes(redirect_uri)) {
         console.error('[DEBUG] Invalid redirect URI');
         return res.status(400).json({
@@ -181,20 +174,31 @@ app.get('/authorize', (req, res) => {
         });
     }
 
+    // Helper to redirect with error
+    const redirectWithError = (error, error_description) => {
+        const url = new URL(redirect_uri);
+        url.searchParams.set('error', error);
+        url.searchParams.set('error_description', error_description);
+        if (state) url.searchParams.set('state', state);
+        return res.redirect(url.toString());
+    };
+
+    // Case 3: Unsupported response type
     if (response_type !== 'code') {
-        return res.status(400).json({
-            error: 'unsupported_response_type',
-            error_description: 'The authorization server does not support obtaining an authorization code using this method.',
-        });
+        return redirectWithError('unsupported_response_type', 'The authorization server does not support obtaining an authorization code using this method.');
     }
 
+    // Case 4: Missing or invalid PKCE challenge
     if (code_challenge_method !== 'S256' || !code_challenge) {
-        return res.status(400).json({
-            error: 'invalid_request',
-            error_description: 'Code challenge using S256 method is required.',
-        });
+        return redirectWithError('invalid_request', 'Code challenge using S256 method is required.');
     }
 
+    // Case 5: Invalid scope
+    if (scope && !client.allowed_scopes.includes(scope)) {
+        return redirectWithError('invalid_scope', 'The requested scope is invalid, unknown, or malformed.');
+    }
+
+    // All validations passed
     console.log('[DEBUG] All validations passed, saving OAuth request to session');
     req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
     
@@ -202,10 +206,11 @@ app.get('/authorize', (req, res) => {
         console.log('[DEBUG] User already logged in, redirecting to consent');
         return res.redirect('/consent');
     }
-    
+
     console.log('[DEBUG] No user session, rendering login page');
     res.render('login');
 });
+
 
 
 app.post('/login', (req, res) => {
