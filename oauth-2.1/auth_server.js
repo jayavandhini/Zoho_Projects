@@ -66,63 +66,79 @@ setInterval(() => {
 }, 300000);
 
 app.post('/register', (req, res) => {
-    const {
-        client_name,
-        redirect_uris,
-        grant_types,
-        token_endpoint_auth_method,
-        scope,
-        response_types
+    const { 
+        client_name, 
+        redirect_uris, 
+        grant_types = ['authorization_code', 'refresh_token'], 
+        response_types = ['code'],
+        token_endpoint_auth_method = 'none',  
+        scope = 'openid profile',
+        application_type = 'web'
     } = req.body;
 
-    console.log(" Received registration request with body:", req.body);
+    if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
+        return res.status(400).json({ 
+            error: 'invalid_redirect_uri',
+            error_description: 'redirect_uris is required and must be a non-empty array' 
+        });
+    }
 
-    if (!client_name || !redirect_uris) {
-        console.warn("Missing required fields: client_name or redirect_uris");
-        return res.status(400).json({ error: 'Missing required fields' });
+    for (const uri of redirect_uris) {
+        try {
+            new URL(uri);
+        } catch (error) {
+            return res.status(400).json({
+                error: 'invalid_redirect_uri',
+                error_description: `Invalid redirect URI: ${uri}`
+            });
+        }
     }
 
     const client_id = crypto.randomUUID();
+    const client_id_issued_at = Math.floor(Date.now() / 1000);
+    
     const client = {
         client_id,
-        client_name,
+        client_name: client_name || `Client-${client_id.substring(0, 8)}`,
         redirect_uris,
         grant_types,
         response_types,
-        token_endpoint_auth_method,
-        scope
+        token_endpoint_auth_method: 'none', 
+        scope,
+        application_type,
+        client_id_issued_at
     };
 
     clients[client_id] = client;
-    console.log(" Generated new client ID:", client_id);
-    console.log("Saving client in memory and DB:", client);
 
-    db.run(
-        `INSERT INTO clients VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-            client_id,
-            client_name,
-            JSON.stringify(redirect_uris),
-            JSON.stringify(grant_types),
-            JSON.stringify(response_types),
-            token_endpoint_auth_method,
-            scope
-        ],
-        (err) => {
-            if (err) {
-                console.error("DB insert failed:", err.message);
-                return res.status(500).json({ error: 'Internal server error' });
-            }
-            console.log(" Client successfully registered:", client_id);
-            res.status(201).json({
-                client_id,
-                redirect_uris,
-                token_endpoint_auth_method,
-                scope,
-                response_types
+    db.run(`INSERT INTO clients VALUES (?, ?, ?, ?, ?, ?, ?)`, [
+        client_id,
+        client.client_name,
+        JSON.stringify(redirect_uris),
+        JSON.stringify(grant_types),
+        JSON.stringify(response_types),
+        'none', 
+        scope,
+    ], (err) => {
+        if (err) {
+            console.error('Client registration error:', err.message);
+            return res.status(500).json({ 
+                error: 'server_error',
+                error_description: 'Failed to register client' 
             });
         }
-    );
+        
+        res.status(201).json({
+            client_id,
+            client_name: client.client_name,
+            redirect_uris,
+            grant_types,
+            response_types,
+            token_endpoint_auth_method: 'none', 
+            scope,
+            client_id_issued_at
+        });
+    });
 });
 
 
@@ -130,14 +146,40 @@ app.get('/authorize', (req, res) => {
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
     const client = clients[client_id];
 
-    if (!client || !client.redirect_uris.includes(redirect_uri)) return res.status(400).send('Invalid client or redirect URI');
-    if (response_type !== 'code') return res.status(400).send('Unsupported response type');
-    if (code_challenge_method !== 'S256' || !code_challenge) return res.status(400).send('Invalid PKCE setup');
+    if (!client) {
+        return res.status(401).json({
+            error: 'unauthorized_client',                    
+            error_description: 'Client not registered',   
+            registration_endpoint: '/register'              
+        });
+    }
+
+    if (!client.redirect_uris.includes(redirect_uri)) {
+        return res.status(400).json({
+            error: 'invalid_request',
+            error_description: 'Invalid redirect URI'
+        });
+    }
+
+    if (response_type !== 'code') {
+        return res.status(400).json({
+            error: 'unsupported_response_type',
+            error_description: 'Only authorization code flow supported'
+        });
+    }
+
+    if (code_challenge_method !== 'S256' || !code_challenge) {
+        return res.status(400).json({
+            error: 'invalid_request',
+            error_description: 'PKCE with S256 is required'
+        });
+    }
 
     req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
     if (req.session.user) return res.redirect('/consent');
     res.render('login');
 });
+
 
 app.post('/login', (req, res) => {
     const { username } = req.body;
@@ -180,7 +222,7 @@ app.get('/logout', (req, res) => {
             console.error('Session destroy error:', err);
             return res.status(500).send('Could not log out');
         }
-        res.clearCookie('connect.sid'); // Clear the session cookie
+        res.clearCookie('connect.sid'); 
         res.send('Logged out successfully. You can now <a href="/authorize">login as a different user</a>');
     });
 });
@@ -295,17 +337,17 @@ app.post('/introspect', express.urlencoded({ extended: true }), (req, res) => {
         
         console.log(`[DEBUG] Token is active for user: ${row.username}`);
         
-        const exp = Math.floor(row.expires_at / 1000); // Convert to Unix timestamp (seconds)
-        const iat = Math.floor((row.expires_at - 3600000) / 1000); // Issued time (assuming 1 hour validity)
+        const exp = Math.floor(row.expires_at / 1000); 
+        const iat = Math.floor((row.expires_at - 3600000) / 1000); 
         
         res.json({
             active: true,
-            sub: row.username,              // Subject (user identifier)
-            client_id: row.client_id,       // Client that the token was issued to
-            exp: exp,                       // Expiration time (Unix timestamp)
-            iat: iat,                       // Issued at time (Unix timestamp)
-            scope: row.scope || '',         // Authorized scopes
-            token_type: 'Bearer'            // Token type
+            sub: row.username,             
+            client_id: row.client_id,       
+            exp: exp,                       
+            iat: iat,                       
+            scope: row.scope || '',         
+            token_type: 'Bearer'            
         });
     });
 });
