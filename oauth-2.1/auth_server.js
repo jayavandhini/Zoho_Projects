@@ -151,6 +151,7 @@ app.post('/register', (req, res) => {
 
 
 app.get('/authorize', (req, res) => {
+    console.log(`[DEBUG] /authorize query:`, req.query);
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
     
     console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
