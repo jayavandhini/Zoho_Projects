@@ -52,6 +52,16 @@ db.serialize(() => {
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    if (req.method === 'OPTIONS') {
+        res.sendStatus(200);
+    } else {
+        next();
+    }
+});
 app.use(session({ secret: 'secret123', resave: false, saveUninitialized: true }));
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
@@ -115,7 +125,7 @@ app.post('/register', (req, res) => {
         JSON.stringify(redirect_uris),
         JSON.stringify(grant_types),
         JSON.stringify(response_types),
-        'none', 
+        token_endpoint_auth_method || 'none',
         scope,
     ], (err) => {
         if (err) {
@@ -132,7 +142,7 @@ app.post('/register', (req, res) => {
             redirect_uris,
             grant_types,
             response_types,
-            token_endpoint_auth_method, 
+            token_endpoint_auth_method: token_endpoint_auth_method || 'none',
             scope,
             client_id_issued_at
         });
