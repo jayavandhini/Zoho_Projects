@@ -163,57 +163,58 @@ app.post('/register', (req, res) => {
 
 
 app.get('/authorize', (req, res) => {
-    console.log(`[DEBUG] /authorize query:`, req.query);
-
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
-
-    const redirectWithError = (error, error_description) => {
-        const url = new URL(redirect_uri);
-        url.searchParams.set('error', error);
-        url.searchParams.set('error_description', error_description);
-        if (state) url.searchParams.set('state', state);
-        return res.redirect(url.toString());
-    };
-
-    db.all("SELECT * FROM clients ORDER BY client_id", [], (err, rows) => {
-        if (err) return console.error('Error fetching clients:', err.message);
-        console.log('Registered clients:', rows);
-    });
-
-    console.log(`[DEBUG] /authorize called with client_id: ${client_id}`);
-    console.log(`[DEBUG] Existing clients:`, Object.keys(clients));
-
     const client = clients[client_id];
 
-    if (!client) {
-        return redirectWithError('invalid_client','Client authentication failed');
-    }
-
-    if (!client.redirect_uris.includes(redirect_uri)) {
-        return res.status(400).json({
-            error: 'invalid_request',
-            error_description: 'The redirect_uri parameter does not match a pre-registered value.',
+    if (!client || !client.redirect_uris.includes(redirect_uri)){
+         res.status(400).json({
+          error: "invalid_request",
+          error_description: "Missing required parameters",
         });
+        return;
+    }  
+       
+        
+    if (response_type !== 'code'){
+        res.status(400).json({
+          error: "unsupported_response_type",
+          error_description: "Only authorization code flow is supported",
+        });
+        return;
+    }
+    if (code_challenge_method !== 'S256' || !code_challenge){
+        res.status(400).json({
+          error: "invalid_request",
+          error_description: "Only S256 code challenge method is supported",
+        });
+        return;
     }
 
-    if (response_type !== 'code') {
-        return redirectWithError('unsupported_response_type', 'The authorization server does not support obtaining an authorization code using this method.');
+     try {
+        const url = new URL(redirect_uri);
+
+        if (url.protocol === "https:") {
+            // HTTPS is always allowed
+        } else if (
+            url.protocol === "http:" &&
+            (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+        ) {
+            // HTTP is allowed only for localhost
+        } else if (url.protocol.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:$/)) {
+            // Custom schemes (like systemprompt://) are allowed
+        } else {
+            throw new Error("Invalid protocol");
+        }
+    } catch (error) {
+        res.status(400).json({
+            error: "invalid_request",
+            error_description: "Invalid redirect URI: must use HTTPS, localhost HTTP, or custom scheme",
+        });
+        return;
     }
 
-    if (code_challenge_method !== 'S256' || !code_challenge) {
-        return redirectWithError('invalid_request', 'Code challenge using S256 method is required.');
-    }
-
-
-    console.log('[DEBUG] All validations passed, saving OAuth request to session');
-    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state, scope };
-
-    if (req.session.user) {
-        console.log('[DEBUG] User already logged in, redirecting to consent');
-        return res.redirect('/consent');
-    }
-
-    console.log('[DEBUG] No user session, rendering login page');
+    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
+    if (req.session.user) return res.redirect('/consent');
     res.render('login');
 });
 
