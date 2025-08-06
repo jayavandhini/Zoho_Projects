@@ -174,19 +174,11 @@ app.get('/authorize', (req, res) => {
         return res.status(400).send('Bad Request: Missing client_id parameter');
     }
 
-    const client = clients[client_id];
-    if (!client) {
-        return res.status(400).send('Bad Request: Invalid client_id');
-    }
 
     if (!redirect_uri) {
         return res.status(400).send('Bad Request: Missing redirect_uri parameter');
     }
 
-    // Validate redirect_uri against registered URIs
-    if (!client.redirect_uris.includes(redirect_uri)) {
-        return res.status(400).send('Bad Request: Invalid redirect_uri - not registered for this client');
-    }
 
     // Now we have a valid redirect_uri, so we can redirect errors to the client
     // All subsequent errors should be redirected to the client with proper error codes
