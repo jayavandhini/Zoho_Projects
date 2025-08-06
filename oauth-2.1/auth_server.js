@@ -91,12 +91,13 @@ app.post('/register', (req, res) => {
     console.log('before client registration');
     console.log('Registered clients:', rows);
     });
+    
 
 
-    if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
+    if (!client_name||!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
         return res.status(400).json({ 
-            error: 'invalid_redirect_uri',
-            error_description: 'redirect_uris is required and must be a non-empty array' 
+            error: 'invalid_request',
+            error_description: 'Missing required parameters' 
         });
     }
 
@@ -164,33 +165,69 @@ app.post('/register', (req, res) => {
 
 app.get('/authorize', (req, res) => {
     const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, scope, state } = req.query;
+    
+    // RFC 6749 Section 4.1.2.1 - Error Response
+    // If redirect_uri is missing, invalid, or mismatching, OR client_id is missing/invalid
+    // the authorization server SHOULD inform the resource owner and MUST NOT redirect
+    
+    if (!client_id) {
+        return res.status(400).send('Bad Request: Missing client_id parameter');
+    }
+
     const client = clients[client_id];
-
-    if (!client || !client.redirect_uris.includes(redirect_uri)){
-         res.status(400).json({
-          error: "invalid_request",
-          error_description: "Missing required parameters",
-        });
-        return;
-    }  
-       
-        
-    if (response_type !== 'code'){
-        res.status(400).json({
-          error: "unsupported_response_type",
-          error_description: "Only authorization code flow is supported",
-        });
-        return;
-    }
-    if (code_challenge_method !== 'S256' || !code_challenge){
-        res.status(400).json({
-          error: "invalid_request",
-          error_description: "Only S256 code challenge method is supported",
-        });
-        return;
+    if (!client) {
+        return res.status(400).send('Bad Request: Invalid client_id');
     }
 
-     try {
+    if (!redirect_uri) {
+        return res.status(400).send('Bad Request: Missing redirect_uri parameter');
+    }
+
+    // Validate redirect_uri against registered URIs
+    if (!client.redirect_uris.includes(redirect_uri)) {
+        return res.status(400).send('Bad Request: Invalid redirect_uri - not registered for this client');
+    }
+
+    // Now we have a valid redirect_uri, so we can redirect errors to the client
+    // All subsequent errors should be redirected to the client with proper error codes
+    
+    // Validate response_type - RFC 6749 Section 3.1.1
+    if (!response_type) {
+        const errorUrl = new URL(redirect_uri);
+        errorUrl.searchParams.append('error', 'invalid_request');
+        errorUrl.searchParams.append('error_description', 'Missing response_type parameter');
+        if (state) errorUrl.searchParams.append('state', state);
+        return res.redirect(errorUrl.toString());
+    }
+
+    if (response_type !== 'code') {
+        const errorUrl = new URL(redirect_uri);
+        errorUrl.searchParams.append('error', 'unsupported_response_type');
+        errorUrl.searchParams.append('error_description', 'Only authorization code flow is supported');
+        if (state) errorUrl.searchParams.append('state', state);
+        return res.redirect(errorUrl.toString());
+    }
+
+    // PKCE validation (RFC 7636) - if your server requires it
+    // Note: PKCE is not part of RFC 6749, it's an extension
+    if (code_challenge_method && code_challenge_method !== 'S256') {
+        const errorUrl = new URL(redirect_uri);
+        errorUrl.searchParams.append('error', 'invalid_request');
+        errorUrl.searchParams.append('error_description', 'Only S256 code challenge method is supported');
+        if (state) errorUrl.searchParams.append('state', state);
+        return res.redirect(errorUrl.toString());
+    }
+
+    if (code_challenge_method === 'S256' && !code_challenge) {
+        const errorUrl = new URL(redirect_uri);
+        errorUrl.searchParams.append('error', 'invalid_request');
+        errorUrl.searchParams.append('error_description', 'code_challenge is required when using S256 method');
+        if (state) errorUrl.searchParams.append('state', state);
+        return res.redirect(errorUrl.toString());
+    }
+
+    // Redirect URI validation (additional security checks)
+    try {
         const url = new URL(redirect_uri);
 
         if (url.protocol === "https:") {
@@ -201,20 +238,50 @@ app.get('/authorize', (req, res) => {
         ) {
             // HTTP is allowed only for localhost
         } else if (url.protocol.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:$/)) {
-            // Custom schemes (like systemprompt://) are allowed
+            // Custom schemes (like systemprompt://) are allowed for native apps
         } else {
             throw new Error("Invalid protocol");
         }
     } catch (error) {
-        res.status(400).json({
-            error: "invalid_request",
-            error_description: "Invalid redirect URI: must use HTTPS, localhost HTTP, or custom scheme",
-        });
-        return;
+        const errorUrl = new URL(redirect_uri);
+        errorUrl.searchParams.append('error', 'invalid_request');
+        errorUrl.searchParams.append('error_description', 'Invalid redirect URI: must use HTTPS, localhost HTTP, or custom scheme');
+        if (state) errorUrl.searchParams.append('state', state);
+        return res.redirect(errorUrl.toString());
     }
 
-    req.session.oauthRequest = { client_id, redirect_uri, code_challenge, code_challenge_method, state };
-    if (req.session.user) return res.redirect('/consent');
+    // Validate scope if provided (RFC 6749 Section 3.3)
+    if (scope) {
+        // Basic scope validation - customize based on your server's supported scopes
+        const requestedScopes = scope.split(' ');
+        const supportedScopes = ['read', 'write', 'profile']; // Define your supported scopes
+        
+        const invalidScopes = requestedScopes.filter(s => !supportedScopes.includes(s));
+        if (invalidScopes.length > 0) {
+            const errorUrl = new URL(redirect_uri);
+            errorUrl.searchParams.append('error', 'invalid_scope');
+            errorUrl.searchParams.append('error_description', `Unsupported scope(s): ${invalidScopes.join(', ')}`);
+            if (state) errorUrl.searchParams.append('state', state);
+            return res.redirect(errorUrl.toString());
+        }
+    }
+
+    // Store the OAuth request in session for later use
+    req.session.oauthRequest = { 
+        client_id, 
+        redirect_uri, 
+        code_challenge, 
+        code_challenge_method, 
+        scope,
+        state 
+    };
+
+    // If user is already authenticated, go to consent screen
+    if (req.session.user) {
+        return res.redirect('/consent');
+    }
+
+    // Otherwise, show login screen
     res.render('login');
 });
 
