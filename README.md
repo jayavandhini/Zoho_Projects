@@ -9,11 +9,13 @@ embedtable.py – Standalone module for generating table embeddings (uses bge-m3
 
 mcp/ – Contains code related to MCP:
 
-hybrid_automated.py – Integrates the Add Row MCP tool (from Zoho Analytics SDK) with the existing LangChain tools.
+hybrid_automated.py – Integrates the Add Row MCP tool (from Zoho Analytics SDK) with the existing LangChain tools using langchain mcp adapters.
 
 analytics.py – MCP server file for the above-mentioned Add Row MCP tool.
 
-   
+zoho_mcp_langchain_integration.py - Integrates the zoho mcp server tools with the existing Langchain tools using langchain mcp adapters.
+
+
 # LangChain Data Analytics Agent with RAG & Reranking
 
 A sophisticated multi-agent system for natural language database querying, visualization, and analytics using LangChain, PostgreSQL, and advanced embedding techniques.
