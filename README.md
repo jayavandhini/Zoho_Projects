@@ -7,13 +7,23 @@ Langchain_reranker.py – Latest version of the BI agent with RAG and reranker f
 
 embedtable.py – Standalone module for generating table embeddings (uses bge-m3).
 
+zoho_mcp_langchain_integration.py - Integrates the zoho mcp server tools with the existing Langchain tools using langchain mcp adapters.
+
+langchain-api/ -
+
+A FastAPI service powered by LangServe that hosts an AI agent for natural language querying and metadata operations on Zoho Analytics workspaces via REST API endpoints :
+
+   - server.py - Main FastAPI application with langChain agent and tool definitions
+
+   - Analyticsclient.py - Zoho analytics python sdk file
+
+   - trial.py - Test script with sample API endpoint calls
+
 mcp/ – Contains code related to MCP:
 
-hybrid_automated.py – Integrates the Add Row MCP tool (from Zoho Analytics SDK) with the existing LangChain tools using langchain mcp adapters.
-
-analytics.py – MCP server file for the above-mentioned Add Row MCP tool.
-
-zoho_mcp_langchain_integration.py - Integrates the zoho mcp server tools with the existing Langchain tools using langchain mcp adapters.
+  - hybrid_automated.py – Integrates the Add Row MCP tool (from Zoho Analytics SDK) with the existing LangChain tools using langchain mcp adapters.
+   
+  - analytics.py – MCP server file for the above-mentioned Add Row MCP tool.
 
 
 # LangChain Data Analytics Agent with RAG & Reranking
