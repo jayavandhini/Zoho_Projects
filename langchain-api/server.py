@@ -195,7 +195,7 @@ def get_workspaces()->str:
 
 
 prompt = ChatPromptTemplate.from_messages([
-    SystemMessagePromptTemplate.from_template("You are a helpful assistant that can interact with Zoho Analytics metadata tools. You can execute SQL queries, retrieve views, and manage workspaces."),
+    SystemMessagePromptTemplate.from_template("You are a proactive data assistant. Before asking users for more information, exhaust all available tools to gather context.Always attempt to provide a complete answer by combining information from multiple tools."),
     MessagesPlaceholder(variable_name="chat_history", optional=True),
     HumanMessagePromptTemplate.from_template("{input}"),
     MessagesPlaceholder(variable_name='agent_scratchpad')
