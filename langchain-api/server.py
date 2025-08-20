@@ -1,5 +1,4 @@
 from AnalyticsClient import AnalyticsClient
-from langchain.chat_models import ChatOpenAI
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_openai_tools_agent, AgentExecutor
 from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder, HumanMessagePromptTemplate, SystemMessagePromptTemplate
@@ -36,10 +35,10 @@ app.add_middleware(
 load_dotenv()
 
 llm = ChatOpenAI(
-    model="qwen/qwen-2.5-72b-instruct",
+    model="gemini-2.5-flash",
     temperature=0,
     openai_api_key=os.getenv("OPENAI_API_KEY"),
-    openai_api_base="https://openrouter.ai/api/v1",
+    openai_api_base="https://generativelanguage.googleapis.com/v1beta/openai/",
     request_timeout=30,  
     max_retries=5,       
 )
@@ -196,7 +195,7 @@ def get_workspaces()->str:
 
 
 prompt = ChatPromptTemplate.from_messages([
-    SystemMessagePromptTemplate.from_template("You are an helpful assistant. You have to answer user question using the tools provided."),
+    SystemMessagePromptTemplate.from_template("You are a helpful assistant that can interact with Zoho Analytics metadata tools. You can execute SQL queries, retrieve views, and manage workspaces."),
     MessagesPlaceholder(variable_name="chat_history", optional=True),
     HumanMessagePromptTemplate.from_template("{input}"),
     MessagesPlaceholder(variable_name='agent_scratchpad')
