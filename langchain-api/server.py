@@ -12,8 +12,10 @@ from langserve import add_routes
 from typing import List, Union
 import uvicorn
 import os
+import json
 import time
 import csv
+import math
 from dotenv import load_dotenv
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -192,24 +194,168 @@ def get_workspaces()->str:
         return workspaces
     except Exception as e:
         return f"Error fetching workspaces: {str(e)}"
+    
+@tool
+def greets()->str:
+    """greets user"""
+    messages = [
+    (
+        "system",
+        "You are an helpful assistant that greets user good morning",
+    ),
+     (f"human", "hello"),
+    ]
+    ai_msg = llm.invoke(messages)
+    return ai_msg
+
+@tool
+def search_view_list(workspace_id: str, natural_language_query:str |None = None, view_contains_str: str|None =None, allowedViewTypesIds: list[int] |None = None)->list[dict]:
+    """
+    <use_case>
+        1) Searches for views in a workspace using either contains string name matching or natural language query via Retrieval-Augmented Generation (RAG).
+        2) Use this when you need to find specific views or views relevant to a question.
+    </use_case>
+
+    <important_notes>
+        - If view_contains_str is provided, performs simple string matching on view names.
+        - If view_contains_str is None and natural_language_query is provided with ctx available, performs intelligent RAG-based search using natural language.
+        - If both view_contains_str and natural_language_query are provided, view_contains_str takes precedence and RAG search is not performed.
+        - If both are None, returns returns the views without filtering. If there are too many views, it will return an error message.
+        - If not specified explicitly, use [0, 6] as default allowedViewTypesIds, which includes Table and Query Table.
+    </important_notes>
+
+    <arguments>
+        - workspace_id (str): The ID of the workspace to search in.
+        - natural_language_query (str | None): Natural language query for intelligent search. Ignored if view_contains_str is provided.
+        - view_contains_str (str | None): String to filter views by name matching. Takes precedence over natural_language_query.
+        - allowedViewTypesIds (list[int] | None): Optional list of view type IDs to filter results.
+            Different types of views available in zoho analytics are:
+            (view type_id, view_type_name)
+            0 - Table: A standard table
+            2 - Chart: A graphical representation of data
+            3 - Pivot Table: A table that summarizes data in a multidimensional format
+            4 - Summary View: A view that provides a simple tabular summary of your data with aggregate functions applied
+            6 - Query Table: A derived table created from a custom SQL query
+            7 - Dashboard: A collection of visualizations and reports
+    </arguments>
+
+    <returns>
+        A list of dictionaries representing matching views.
+        If an error occurs, returns an error message.
+    </returns>
+    """
+    ac = AnalyticsClient(Config.CLIENTID, Config.CLIENTSECRET, Config.REFRESHTOKEN)
+    workspace = ac.get_workspace_instance(Config.ORGID, workspace_id)
+
+    if(view_contains_str is not None and view_contains_str.strip() != "") or(natural_language_query is None and natural_language_query.strip() ==""):
+        config={
+            "viewTypes": allowedViewTypesIds,
+            "keyword": view_contains_str
+        }
+        view_list =  workspace.get_views()
+        if view_list is None or len(view_list) == 0:
+            return f"No views found in workspace {workspace_id} with the specified view string."
+    else:
+        config={
+            "viewTypes": [0,6]
+        }
+        view_list = workspace.get_views(config)
+        if view_list is None or len(view_list) == 0:
+            return f"No views found in workspace {workspace_id}."
+        
+        view_id_to_details = {}
+        transformed_view_list =[]
+        for view in view_list:
+            filtered_view = {k:v for k, v in view.items() if k in {"viewId", "viewName", "viewDesc"}}
+            transformed_view_list.append(filtered_view)
+            view_id_to_details[view["viewId"]] = filtered_view
+
+        current_view_list = transformed_view_list
+        batch_size = 15
+        max_epochs = 5
+        epoch = 1
+        
+        while len(current_view_list) >15 and epoch <= max_epochs :
+            #add printing statement to track epoch and len of current_view_list
+            filtered_view_list = []
+            number_of_batches = math.ceil(len(current_view_list)/batch_size)
+
+            for batch_number in range(number_of_batches):
+                views_in_batch = current_view_list[batch_number * batch_size : (batch_number + 1) * batch_size]
+
+                messages = [
+                    
+                        SystemMessage(content=f"""You are an expert at identifying and ranking relevant views (tables, reports, dashboards) based on natural language queries.
+
+                            EPOCH {epoch} - BATCH {batch_number + 1}/{number_of_batches}
+                            Current views number in this epoch: {len(current_view_list)}
+                            Views number in this batch: {len(views_in_batch)}
+
+                            Your task: Analyze the following views and rank them by relevance to the query. Return the TOP 5 MOST RELEVANT views from this batch based on your ranking.
+
+                            Views in this batch:
+                            {views_in_batch}
+
+                            Natural language query: `{natural_language_query}`
+
+                            Instructions:
+                            1. Rank ALL views in this batch by relevance to the query
+                            2. Select the TOP 5 most relevant views based on your rankingk
+                            3. If there are fewer than 5 views in the batch, return only the relevant views from them
+                            4. Consider view names, descriptions, and how well they match the query intent
+                            5. The output provided should be a properly escaped json and should not contain other formatting characters like new lines.
+
+                            Strictly provide your output in the following JSON format:
+                            {{"relevant_views":[<list-of-top-5-view-ids-in-order-of-relevance>]}}
+                            """
+                            ),
+                        HumanMessage(content=f"Search for views in the workspace {workspace_id} with the following criteria: {natural_language_query}. The views should match the following criteria: {views_in_batch}.")
+                ]
+                
+                try:
+                    response = llm.invoke(messages)
+                except Exception as e:
+                    return f"Error during LLM invocation: {str(e)}"
+                
+                response_text = response.text()
+                print(f"Response text: '{response_text}'")
+                print(f"Response length: {len(response_text)}")
+                print(f"Response type: {type(response_text)}")
+                response_json = json.loads(response_text)
+
+
+                for view_id in response_json.get("relevant_views", []):
+                    if view_id in view_id_to_details:
+                        view_details = {
+                            'viewId': view_id,
+                            'viewName': view_id_to_details[view_id]['viewName'],
+                            'viewDesc': view_id_to_details[view_id]['viewDesc']
+                        }
+                        filtered_view_list.append(view_details)
+                        
+            current_view_list = filtered_view_list
+            epoch += 1
+        
+        return current_view_list
 
 
 prompt = ChatPromptTemplate.from_messages([
-    SystemMessagePromptTemplate.from_template("You are a proactive data assistant. Before asking users for more information, exhaust all available tools to gather context.Always attempt to provide a complete answer by combining information from multiple tools."),
+    SystemMessagePromptTemplate.from_template("You are a proactive data assistant. Before asking users for more information, exhaust all available tools to gather context. First use workspace and view tools to understand the data landscape, then query data as needed. Always attempt to provide a complete answer by combining information from multiple tools."
+),
     MessagesPlaceholder(variable_name="chat_history", optional=True),
     HumanMessagePromptTemplate.from_template("{input}"),
     MessagesPlaceholder(variable_name='agent_scratchpad')
-]
-
-)
+])
      
-
 tools=[
     add_tool,
     get_views,
     query_data,
-    get_workspaces
+    get_workspaces,
+    search_view_list,
+    greets
 ]
+
 langchain_agent = create_openai_tools_agent(llm, tools, prompt)
 
 main_agent = AgentExecutor(
