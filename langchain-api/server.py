@@ -123,7 +123,7 @@ def query_data(workspace_id,sql_query)->str:
         bulk = ac.get_bulk_instance(Config.ORGID, workspace_id)
         bulk.export_bulk_data(job_id, file_path)
         result = []
-        with open(file_path, 'r', newline='') as file:
+        with open(file_path, 'r',encoding="utf-8-sig", newline='') as file:
             reader = csv.reader(file)
             for i, row in enumerate(reader):
                 if i >= QUERY_DATA_ROW_LIMIT:
