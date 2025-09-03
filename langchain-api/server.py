@@ -337,6 +337,41 @@ def search_view_list(workspace_id: str, natural_language_query:str |None = None,
             epoch += 1
         
         return current_view_list
+    
+@tool
+def get_view_details(view_id: str)->dict:
+    """
+    <use_case>
+        1) Fetches the details of a specific view in a workspace.
+        2) Use this when you need detailed information (**except view_id**) about a specific view, such as its structure, data, and properties. (In case of a table, it will return the columns and their data types, dashboards will return the charts and their properties, etc.)
+    </use_case>
+
+    <arguments>
+        view_id (str): The ID of the view for which to fetch details.
+    </arguments>
+
+    <returns>
+        A dictionary containing the details of the specified view.
+        If an error occurs, returns an error message.
+    </returns>
+    """
+    try:
+        ac = AnalyticsClient(Config.CLIENTID, Config.CLIENTSECRET, Config.REFRESHTOKEN)
+        view_details = ac.get_view_details(view_id,config={"withInvolvedMetaInfo":True})
+        view_details.pop('orgId')
+        view_details.pop('createdByZuId')
+        view_details.pop('lastDesignModifiedByZuId')
+        for column in view_details.get("columns",[]):
+            column.pop("dataTypeId")
+            column.pop("columnIndex")
+            column.pop("pkTableName")
+            column.pop("pkColumnName")
+            column.pop("formulaDisplayName")
+            column.pop("defaultValue")
+        return view_details
+    except Exception as e:
+        return f"Error while retrieving view details: {str(e)}"
+        
 
 
 prompt = ChatPromptTemplate.from_messages([
@@ -353,7 +388,8 @@ tools=[
     query_data,
     get_workspaces,
     search_view_list,
-    greets
+    greets,
+    get_view_details
 ]
 
 langchain_agent = create_openai_tools_agent(llm, tools, prompt)
