@@ -1,0 +1,9 @@
+python-dotenv
+pandas
+plotly
+langchain
+psycopg2-binary
+ydata-profiling
+numpy
+sentence-transformers
+scikit-learn
